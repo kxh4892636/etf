@@ -194,6 +194,28 @@ it("上游失败但有缓存时返回缓存", async (): Promise<void> => {
   expect(data.series[0]?.latest).toEqual(point("2026-11-01", 2, 2));
 });
 
+it("上游失败也进入冷却，缓存存在时第二次请求不再下载", async (): Promise<void> => {
+  let clock = new Date("2026-11-16T01:00:00Z").getTime();
+  const { repository } = createFakeRepository(series("pe", [point("2026-11-12", 1, 1)]));
+  const fetcher = vi.fn<RemoteValuationFetcher>(async (): Promise<ValuationPoint[]> => {
+    throw new MarketError("upstream_unavailable", "上游估值不可用");
+  });
+  const service = createValuationService({
+    repository,
+    fetcher,
+    now: (): Date => new Date(clock),
+  });
+  expect((await service.getValuations({ symbol: security.symbol })).series[0]?.latest).toEqual(
+    point("2026-11-12", 1, 1),
+  );
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  await service.getValuations({ symbol: security.symbol });
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  clock += 10 * 60_000;
+  await service.getValuations({ symbol: security.symbol });
+  expect(fetcher).toHaveBeenCalledTimes(8);
+});
+
 it("上游失败且无缓存时抛上游错误", async (): Promise<void> => {
   const { repository } = createFakeRepository();
   const fetcher = vi.fn<RemoteValuationFetcher>(async (): Promise<ValuationPoint[]> => {

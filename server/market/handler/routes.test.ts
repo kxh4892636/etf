@@ -82,7 +82,7 @@ describe("HTTP 控制层", (): void => {
     expect(await result.json()).toEqual({
       code: apiCode.routeNotFound,
       message: "接口不存在",
-      extra: { method: "GET", path: "/api/missing" },
+      extra: { method: "GET" },
       data: null,
     });
   });
@@ -133,6 +133,37 @@ describe("HTTP 控制层", (): void => {
     expect(result.status).toBe(400);
     expect((await result.json()).code).toBe(apiCode.invalidArgument);
     expect(getDailyBars).not.toHaveBeenCalled();
+  });
+  it.each([
+    "symbol=" + "A".repeat(21),
+    "symbol=932315-CSI",
+    "symbol=932315%20CSI",
+    "symbol=932315.CSI%2C1",
+  ])("两个接口都拒绝越界或非法字符的证券代码 %s", async (query): Promise<void> => {
+    const getDailyBars = vi.fn(async (): Promise<DailyBarsResponse> => response);
+    const getValuations = vi.fn(async (): Promise<ValuationsResponse> => valuations);
+    const app = createApp(createService({ getDailyBars, getValuations }));
+    const bars = await app.request("/api/daily-bars?" + query);
+    expect(bars.status).toBe(400);
+    expect((await bars.json()).code).toBe(apiCode.invalidArgument);
+    const valuation = await app.request("/api/valuations?" + query);
+    expect(valuation.status).toBe(400);
+    expect((await valuation.json()).code).toBe(apiCode.invalidArgument);
+    expect(getDailyBars).not.toHaveBeenCalled();
+    expect(getValuations).not.toHaveBeenCalled();
+  });
+  it("证券代码首尾空白裁掉后仍可查询", async (): Promise<void> => {
+    const getDailyBars = vi.fn(
+      async (input: { symbol: string }): Promise<DailyBarsResponse> => {
+        expect(input.symbol).toBe("932315.CSI");
+        return response;
+      },
+    );
+    const result = await createApp(createService({ getDailyBars })).request(
+      "/api/daily-bars?symbol=%20932315.CSI%20",
+    );
+    expect(result.status).toBe(200);
+    expect(getDailyBars).toHaveBeenCalledTimes(1);
   });
   it("估值查询返回四个指标的成功结构", async (): Promise<void> => {
     const result = await createApp(createService()).request("/api/valuations?symbol=932315.CSI");

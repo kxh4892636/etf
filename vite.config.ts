@@ -3,6 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+  // 部署到子路径时由 ETF_BASE 注入（例如 /etf/），开发与站点根保持 /。
+  base: process.env["ETF_BASE"] ?? "/",
   root: "client",
   plugins: [tailwindcss()],
   resolve: {

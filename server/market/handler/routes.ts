@@ -5,9 +5,17 @@ import { apiOk } from "../../../shared/api.ts";
 import { tradeDate } from "../../utils/dates.ts";
 import type { MarketService } from "../service/market-service.ts";
 
+/** 证券代码：上游是「数字 + 交易所后缀」，长度与字符集都收紧到能出现的范围。 */
+const symbol = z
+  .string()
+  .trim()
+  .min(1)
+  .max(20)
+  .regex(/^[0-9A-Za-z.]{1,20}$/);
+
 export const dailyBarsRequest = z
   .object({
-    symbol: z.string().trim().min(1),
+    symbol,
     adjType: z
       .string()
       .trim()
@@ -22,9 +30,7 @@ export const dailyBarsRequest = z
     "起点不能晚于终点",
   );
 
-export const valuationsRequest = z.object({
-  symbol: z.string().trim().min(1),
-});
+export const valuationsRequest = z.object({ symbol });
 
 export const createMarketHandler = (service: MarketService) =>
   new Hono()

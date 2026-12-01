@@ -47,7 +47,7 @@ interface ApiResponse<T> {
 
 - 成功：`code = 0`，`data` 为业务载荷。
 - 失败：`data = null`，`code` 为业务码（1001 参数无效、1002 资源不存在、1003 取消、1004 内部、1005 上游不可用、1006 上游超时、1007 路由不存在），HTTP 状态由 Hono 单独返回。
-- `GET /` 健康检查；`GET /api/securities` 证券目录，按目录（加入）顺序返回，首个是默认标的红利低波100；`GET /api/daily-bars?symbol=...` 前复权日线，另支持 `adjType=qfq`、`startDate`、`endDate`。
+- `GET /` 健康检查（子路径部署时该路由变成 `/etf` → `/etf/` 的 301）；`GET /api/securities` 证券目录，按目录（加入）顺序返回，首个是默认标的红利低波100；`GET /api/daily-bars?symbol=...` 前复权日线，另支持 `adjType=qfq`、`startDate`、`endDate`。
 - `GET /api/valuations?symbol=...` 四个估值指标的完整序列与最新值，`data.series` 恒含 `pe`/`pb`/`ps`/`dividendYield` 四项（顺序固定），每项为 `{ metric, points, latest }`；点形如 `{ dataDate, value, percentile }`。
 
 ## 看板状态
@@ -62,6 +62,10 @@ interface ApiResponse<T> {
 PORT=8080
 DATABASE_DSN=./data/etf.sqlite
 ```
+
+未知键只 `console.warn` 后忽略（多写一行不会让服务起不来）；空值与无法解析的行仍按非法配置处理。
+
+部署到子路径（例如 nginx 只把 `/etf/` 反代到本机 8080）时，构建加 `ETF_BASE=/etf/`，运行加 `BASE_PATH=/etf` 与 `CLIENT_DIR=./dist/client`：后端在 `/etf` 下托管 `dist/client` 的静态产物，非接口 GET 回落 `index.html`，`/etf/api/*` 仍走接口与统一 404。两键都可不写，不写即站点根（`/` 健康检查、`/api`、`/assets`）。`CLIENT_DIR` 在启动时校验：必须含 `index.html`，且不能含 `..` 或指向 `data`/`migrations`/`node_modules`；静态层对隐藏文件与这三个目录直接回 404，接口 404 只回显方法、不回显请求路径。跨域只放行 `http://localhost:<端口>` 与 `http://127.0.0.1:<端口>`（本机开发与 E2E），生产整站同源不需要 CORS。
 
 运行 `dev`、`start`、E2E 时以 `repos/etf` 为工作目录；迁移目录按该工作目录解析。初次启动执行 SQL migrations 与证券幂等 seed。SQLite 使用 `better-sqlite3` + Drizzle ORM，原生预编译文件不需要本机编译。
 

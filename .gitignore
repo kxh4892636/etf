@@ -13,3 +13,11 @@ coverage
 test-results
 playwright-report
 .vitest/
+# 部署密钥与本地数据不进仓
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.temp/

@@ -185,6 +185,83 @@ it("取消发生在上游返回时也不写入", async (): Promise<void> => {
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(repository.latestDate("932315.CSI", "qfq")).toBeUndefined();
 });
+it("上游滞后时 60 秒内不重复补拉，冷却过后再拉", async (): Promise<void> => {
+  let clock = new Date("2026-05-31T04:00:00Z").getTime();
+  const repository = createFakeRepository();
+  // 上游只到 05-27，应有交易日 05-29 永远补不上，也不能每次请求都重下。
+  const fetcher = vi.fn(async (): Promise<DailyBar[]> => [bar("2026-05-27")]);
+  const service = createMarketService({
+    repository,
+    fetcher,
+    valuationFetcher: async (): Promise<ValuationPoint[]> => [],
+    now: (): Date => new Date(clock),
+  });
+  const input = { symbol: "932315.CSI", adjType: "qfq", startDate: "2026-05-25" };
+  expect((await service.getDailyBars(input)).meta.cacheStatus).toBe("refreshed");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect((await service.getDailyBars(input)).meta.cacheStatus).toBe("cache");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  clock += 60_000;
+  expect((await service.getDailyBars(input)).meta.cacheStatus).toBe("refreshed");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("并发请求共用一次补拉", async (): Promise<void> => {
+  const repository = createFakeRepository();
+  let release: () => void = (): void => {};
+  const gate = new Promise<void>((resolve): void => {
+    release = resolve;
+  });
+  const fetcher = vi.fn(async (): Promise<DailyBar[]> => {
+    await gate;
+    return [bar("2026-05-29")];
+  });
+  const service = createMarketService({
+    repository,
+    fetcher,
+    valuationFetcher: async (): Promise<ValuationPoint[]> => [],
+    now: (): Date => new Date("2026-05-31T04:00:00Z"),
+  });
+  const input = { symbol: "932315.CSI", adjType: "qfq", startDate: "2026-05-25" };
+  const first = service.getDailyBars(input);
+  const second = service.getDailyBars(input);
+  release();
+  const [left, right] = await Promise.all([first, second]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(left.meta.cacheStatus).toBe("refreshed");
+  expect(right.meta.cacheStatus).toBe("refreshed");
+  expect(repository.latestDate("932315.CSI", "qfq")).toBe("2026-05-29");
+});
+
+it("已有缓存时只写增量窗口，首次抓取才写全量历史", async (): Promise<void> => {
+  let clock = new Date("2026-05-31T04:00:00Z").getTime();
+  const repository = createFakeRepository();
+  const saved: string[][] = [];
+  const saving: MarketRepository = {
+    ...repository,
+    saveRefresh: (bars: DailyBar[], days: TradingDay[]): void => {
+      saved.push(bars.map((item: DailyBar): string => item.tradeDate));
+      repository.saveRefresh(bars, days);
+    },
+  };
+  let remote: DailyBar[] = [bar("2026-05-27"), bar("2026-05-28")];
+  const fetcher = vi.fn(async (): Promise<DailyBar[]> => remote);
+  const service = createMarketService({
+    repository: saving,
+    fetcher,
+    valuationFetcher: async (): Promise<ValuationPoint[]> => [],
+    now: (): Date => new Date(clock),
+  });
+  const input = { symbol: "932315.CSI", adjType: "qfq", startDate: "2026-05-25" };
+  await service.getDailyBars(input);
+  expect(saved).toEqual([["2026-05-27", "2026-05-28"]]);
+  // 上游补出 05-29 后再拉：只写缓存最后日期之后的增量，05-27/05-28 不重写。
+  remote = [bar("2026-05-27"), bar("2026-05-28"), bar("2026-05-29")];
+  clock += 60_000;
+  await service.getDailyBars(input);
+  expect(saved[1]).toEqual(["2026-05-29"]);
+});
+
 it("上游业务错误保持域内错误码", async (): Promise<void> => {
   const { repository } = setup();
   const service = createMarketService({

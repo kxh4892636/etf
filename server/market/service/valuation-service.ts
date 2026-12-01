@@ -111,10 +111,11 @@ export const createValuationService = (
       const cooling =
         lastRefresh !== undefined && now().getTime() - lastRefresh < REFRESH_COOLDOWN_MS;
       if ((cachedDate === undefined || cachedDate < completed) && !cooling) {
+        // 先记冷却再取数：上游失败也进入冷却，故障时不会每次请求都重下四份全历史。
+        refreshedAt.set(security.symbol, now().getTime());
         try {
           await refreshValuations(deps, security, completed, signal);
           signal?.throwIfAborted();
-          refreshedAt.set(security.symbol, now().getTime());
         } catch (error) {
           // 上游失败时退回已有缓存，没有缓存才把错误交给上层映射。
           if (signal?.aborted) throw signal.reason;
